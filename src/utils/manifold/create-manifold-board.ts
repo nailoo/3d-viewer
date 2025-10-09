@@ -20,8 +20,9 @@ export function createManifoldBoard(
   boardData: PcbBoard,
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
-): any {
+): { boardOp: any; boardCrossSection: any } {
   let boardOp: any
+  let boardCrossSection: any
 
   if (boardData.outline && boardData.outline.length >= 3) {
     let outlineVec2: Array<[number, number]> = boardData.outline.map((p) => [
@@ -33,11 +34,11 @@ export function createManifoldBoard(
       outlineVec2 = outlineVec2.reverse()
     }
 
-    const crossSection = CrossSection.ofPolygons([outlineVec2])
-    manifoldInstancesForCleanup.push(crossSection)
+    boardCrossSection = CrossSection.ofPolygons([outlineVec2])
+    manifoldInstancesForCleanup.push(boardCrossSection)
 
     boardOp = Manifold.extrude(
-      crossSection,
+      boardCrossSection,
       pcbThickness,
       undefined, // nDivisions
       undefined, // twistDegrees
@@ -52,15 +53,34 @@ export function createManifoldBoard(
         "Board outline has fewer than 3 points, falling back to rectangular board.",
       )
     }
-    // Fallback to cuboid if no outline or invalid outline
-    boardOp = Manifold.cube(
-      [boardData.width, boardData.height, pcbThickness],
-      true, // center (for all axes)
+
+    const width = boardData.width ?? 0
+    const height = boardData.height ?? 0
+    const centerX = boardData.center?.x ?? 0
+    const centerY = boardData.center?.y ?? 0
+    const halfWidth = width / 2
+    const halfHeight = height / 2
+
+    const rectangleOutline: Array<[number, number]> = [
+      [centerX - halfWidth, centerY - halfHeight],
+      [centerX + halfWidth, centerY - halfHeight],
+      [centerX + halfWidth, centerY + halfHeight],
+      [centerX - halfWidth, centerY + halfHeight],
+    ]
+
+    boardCrossSection = CrossSection.ofPolygons([rectangleOutline])
+    manifoldInstancesForCleanup.push(boardCrossSection)
+
+    boardOp = Manifold.extrude(
+      boardCrossSection,
+      pcbThickness,
+      undefined, // nDivisions
+      undefined, // twistDegrees
+      undefined, // scaleTop
+      true, // center extrusion
     )
     manifoldInstancesForCleanup.push(boardOp)
-    boardOp = boardOp.translate([boardData.center.x, boardData.center.y, 0])
-    manifoldInstancesForCleanup.push(boardOp) // Also track the translated op
   }
 
-  return boardOp
+  return { boardOp, boardCrossSection }
 }

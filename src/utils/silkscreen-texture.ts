@@ -9,6 +9,7 @@ import {
 } from "transformation-matrix"
 import type { AnyCircuitElement } from "circuit-json"
 import { su } from "@tscircuit/circuit-json-util"
+import { applyBoardClipPath } from "./apply-board-clip"
 
 export function createSilkscreenTextureForLayer({
   layer,
@@ -42,6 +43,12 @@ export function createSilkscreenTextureForLayer({
     ctx.translate(0, canvasHeight)
     ctx.scale(1, -1)
   }
+
+  const restoreClip = applyBoardClipPath(
+    ctx,
+    boardData,
+    traceTextureResolution,
+  )
 
   ctx.strokeStyle = silkscreenColor
   ctx.fillStyle = silkscreenColor
@@ -169,6 +176,9 @@ export function createSilkscreenTextureForLayer({
       ctx.stroke()
     })
   })
+  if (restoreClip) {
+    restoreClip()
+  }
   const texture = new THREE.CanvasTexture(canvas)
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
