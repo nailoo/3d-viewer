@@ -4,7 +4,6 @@ import { su } from "@tscircuit/circuit-json-util"
 import * as THREE from "three"
 import { createPlatedHoleDrill } from "../hole-geoms"
 import { createViaCopper } from "../via-geoms"
-import { manifoldMeshToThreeGeometry } from "../manifold-mesh-to-three-geometry"
 import {
   colors as defaultColors,
   MANIFOLD_Z_OFFSET,
@@ -15,9 +14,9 @@ const COPPER_COLOR = new THREE.Color(...defaultColors.copper)
 
 export interface ProcessViasResult {
   viaBoardDrills: any[]
-  viaCopperGeoms: Array<{
+  viaCopperOps: Array<{
     key: string
-    geometry: THREE.BufferGeometry
+    op: any
     color: THREE.Color
   }>
 }
@@ -30,11 +29,7 @@ export function processViasForManifold(
 ): ProcessViasResult {
   const viaBoardDrills: any[] = []
   const pcbVias = su(circuitJson).pcb_via.list() as PcbVia[]
-  const viaCopperGeoms: Array<{
-    key: string
-    geometry: THREE.BufferGeometry
-    color: THREE.Color
-  }> = []
+  const viaCopperOps: ProcessViasResult["viaCopperOps"] = []
 
   pcbVias.forEach((via: PcbVia, index: number) => {
     // Board cut for vias
@@ -68,16 +63,13 @@ export function processViasForManifold(
         segments: SMOOTH_CIRCLE_SEGMENTS,
       })
       manifoldInstancesForCleanup.push(translatedViaCopper)
-      const threeGeom = manifoldMeshToThreeGeometry(
-        translatedViaCopper.getMesh(),
-      )
-      viaCopperGeoms.push({
+      viaCopperOps.push({
         key: `via-${via.pcb_via_id || index}`,
-        geometry: threeGeom,
+        op: translatedViaCopper,
         color: COPPER_COLOR,
       })
     }
   })
 
-  return { viaBoardDrills, viaCopperGeoms }
+  return { viaBoardDrills, viaCopperOps }
 }

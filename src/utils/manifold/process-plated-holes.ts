@@ -4,7 +4,6 @@ import { su } from "@tscircuit/circuit-json-util"
 import * as THREE from "three"
 import { createCircleHoleDrill, createPlatedHoleDrill } from "../hole-geoms"
 import { createRoundedRectPrism } from "../pad-geoms"
-import { manifoldMeshToThreeGeometry } from "../manifold-mesh-to-three-geometry"
 import {
   colors as defaultColors,
   MANIFOLD_Z_OFFSET,
@@ -18,9 +17,9 @@ const COPPER_COLOR = new THREE.Color(...defaultColors.copper)
 
 export interface ProcessPlatedHolesResult {
   platedHoleBoardDrills: any[]
-  platedHoleCopperGeoms: Array<{
+  platedHoleCopperOps: Array<{
     key: string
-    geometry: THREE.BufferGeometry
+    op: any
     color: THREE.Color
   }>
 }
@@ -33,9 +32,9 @@ export function processPlatedHolesForManifold(
 ): ProcessPlatedHolesResult {
   const platedHoleBoardDrills: any[] = []
   const pcbPlatedHoles = su(circuitJson).pcb_plated_hole.list()
-  const platedHoleCopperGeoms: Array<{
+  const platedHoleCopperOps: Array<{
     key: string
-    geometry: THREE.BufferGeometry
+    op: any
     color: THREE.Color
   }> = []
 
@@ -76,12 +75,9 @@ export function processPlatedHolesForManifold(
       manifoldInstancesForCleanup.push(finalPlatedPartOp)
       const translatedPlatedPart = finalPlatedPartOp.translate([ph.x, ph.y, 0])
       manifoldInstancesForCleanup.push(translatedPlatedPart)
-      const threeGeom = manifoldMeshToThreeGeometry(
-        translatedPlatedPart.getMesh(),
-      )
-      platedHoleCopperGeoms.push({
+      platedHoleCopperOps.push({
         key: `ph-${ph.pcb_plated_hole_id || index}`,
-        geometry: threeGeom,
+        op: translatedPlatedPart,
         color: COPPER_COLOR,
       })
     } else if (ph.shape === "pill") {
@@ -199,12 +195,9 @@ export function processPlatedHolesForManifold(
       const translatedPlatedPart = finalPlatedPartOp.translate([ph.x, ph.y, 0])
       manifoldInstancesForCleanup.push(translatedPlatedPart)
 
-      const threeGeom = manifoldMeshToThreeGeometry(
-        translatedPlatedPart.getMesh(),
-      )
-      platedHoleCopperGeoms.push({
+      platedHoleCopperOps.push({
         key: `ph-${ph.pcb_plated_hole_id || index}`,
-        geometry: threeGeom,
+        op: translatedPlatedPart,
         color: COPPER_COLOR,
       })
     } else if (ph.shape === "circular_hole_with_rect_pad") {
@@ -286,14 +279,13 @@ export function processPlatedHolesForManifold(
       const translatedCopper = copperUnion.translate([ph.x, ph.y, 0])
       manifoldInstancesForCleanup.push(translatedCopper)
 
-      const threeGeom = manifoldMeshToThreeGeometry(translatedCopper.getMesh())
-      platedHoleCopperGeoms.push({
+      platedHoleCopperOps.push({
         key: `ph-${ph.pcb_plated_hole_id || index}`,
-        geometry: threeGeom,
+        op: translatedCopper,
         color: COPPER_COLOR,
       })
     }
   })
 
-  return { platedHoleBoardDrills, platedHoleCopperGeoms }
+  return { platedHoleBoardDrills, platedHoleCopperOps }
 }
