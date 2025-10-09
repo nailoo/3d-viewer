@@ -8,6 +8,7 @@ import type {
   PcbPlatedHole,
 } from "circuit-json"
 import { su } from "@tscircuit/circuit-json-util"
+import { applyBoardClipPath } from "./apply-board-clip"
 
 export function isWireRoutePoint(
   point: any,
@@ -56,6 +57,12 @@ export function createTraceTextureForLayer({
     ctx.translate(0, canvasHeight)
     ctx.scale(1, -1)
   }
+
+  const restoreClip = applyBoardClipPath(
+    ctx,
+    boardData,
+    traceTextureResolution,
+  )
 
   tracesOnLayer.forEach((trace: PcbTrace) => {
     let firstPoint = true
@@ -121,6 +128,9 @@ export function createTraceTextureForLayer({
     }
   })
   ctx.globalCompositeOperation = "source-over"
+  if (restoreClip) {
+    restoreClip()
+  }
   const texture = new THREE.CanvasTexture(canvas)
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
