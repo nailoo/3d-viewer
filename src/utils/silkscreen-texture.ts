@@ -169,6 +169,24 @@ export function createSilkscreenTextureForLayer({
       ctx.stroke()
     })
   })
+  if (boardData.outline && boardData.outline.length >= 3) {
+    ctx.globalCompositeOperation = "destination-in"
+    ctx.beginPath()
+    boardData.outline.forEach((point: any, index: number) => {
+      const canvasX =
+        (point.x - boardData.center.x + boardData.width / 2) *
+        traceTextureResolution
+      const canvasY =
+        (-(point.y - boardData.center.y) + boardData.height / 2) *
+        traceTextureResolution
+      if (index === 0) ctx.moveTo(canvasX, canvasY)
+      else ctx.lineTo(canvasX, canvasY)
+    })
+    ctx.closePath()
+    ctx.fillStyle = "white"
+    ctx.fill()
+    ctx.globalCompositeOperation = "source-over"
+  }
   const texture = new THREE.CanvasTexture(canvas)
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
