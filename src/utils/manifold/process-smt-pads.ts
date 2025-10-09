@@ -26,6 +26,7 @@ export function processSmtPadsForManifold(
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
   holeUnion?: any,
+  boardClipVolume?: any | null,
 ): ProcessSmtPadsResult {
   const smtPadGeoms: Array<{
     key: string
@@ -56,6 +57,12 @@ export function processSmtPadsForManifold(
       if (holeUnion) {
         finalPadOp = translatedPad.subtract(holeUnion)
         manifoldInstancesForCleanup.push(finalPadOp)
+      }
+
+      if (boardClipVolume) {
+        const clippedPad = finalPadOp.intersect(boardClipVolume)
+        manifoldInstancesForCleanup.push(clippedPad)
+        finalPadOp = clippedPad
       }
       const threeGeom = manifoldMeshToThreeGeometry(finalPadOp.getMesh())
       smtPadGeoms.push({
