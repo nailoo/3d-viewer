@@ -14,7 +14,7 @@ import type {
   PcbCopperPour,
 } from "circuit-json"
 import { su } from "@tscircuit/circuit-json-util"
-import { translate, rotateZ } from "@jscad/modeling/src/operations/transforms"
+import { translate, rotateZ, scale } from "@jscad/modeling/src/operations/transforms"
 import {
   cuboid,
   cylinder,
@@ -23,13 +23,14 @@ import {
   roundedRectangle,
 } from "@jscad/modeling/src/primitives"
 import { colorize } from "@jscad/modeling/src/colors"
-import { subtract, union } from "@jscad/modeling/src/operations/booleans"
+import { subtract, union, intersect } from "@jscad/modeling/src/operations/booleans"
 import { platedHole } from "./geoms/plated-hole"
 import {
   M,
   colors,
   boardMaterialColors,
   tracesMaterialColors,
+  BOARD_CLIP_MARGIN,
 } from "./geoms/constants"
 import { extrudeLinear } from "@jscad/modeling/src/operations/extrusions"
 import { expand } from "@jscad/modeling/src/operations/expansions"
@@ -703,6 +704,35 @@ export class BoardGeomBuilder {
 
   private finalize() {
     if (!this.boardGeom) return
+
+    const clipThickness = this.ctx.pcbThickness + BOARD_CLIP_MARGIN * 2
+    let boardClipGeom: Geom3 | null = null
+    if (this.ctx.pcbThickness > 0) {
+      const clipScale = clipThickness / this.ctx.pcbThickness
+      boardClipGeom = scale([1, 1, clipScale], this.boardGeom)
+    }
+
+    const clipGeomsArray = (geoms: Geom3[]): Geom3[] => {
+      if (!boardClipGeom) return geoms
+      return geoms
+        .map((geom) => {
+          const clipped = intersect(geom, boardClipGeom!)
+          if (!clipped || clipped.polygons.length === 0) {
+            return null
+          }
+          return clipped as Geom3
+        })
+        .filter((geom): geom is Geom3 => geom !== null)
+    }
+
+    this.platedHoleGeoms = clipGeomsArray(this.platedHoleGeoms)
+    this.padGeoms = clipGeomsArray(this.padGeoms)
+    this.traceGeoms = clipGeomsArray(this.traceGeoms)
+    this.viaGeoms = clipGeomsArray(this.viaGeoms)
+    this.copperPourGeoms = clipGeomsArray(this.copperPourGeoms)
+    this.silkscreenTextGeoms = clipGeomsArray(this.silkscreenTextGeoms)
+    this.silkscreenPathGeoms = clipGeomsArray(this.silkscreenPathGeoms)
+
     // Colorize the final board geometry
     const boardMaterialColor =
       boardMaterialColors[this.board.material] ?? colors.fr4Green
