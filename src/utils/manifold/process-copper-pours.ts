@@ -113,11 +113,18 @@ export function processCopperPoursForManifold(
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
   holeUnion?: any,
+  boardOutlinePoints?: Array<[number, number]>,
 ): ProcessCopperPoursResult {
   const copperPourGeoms: ProcessCopperPoursResult["copperPourGeoms"] = []
   const copperPours = circuitJson.filter(
     (e) => e.type === "pcb_copper_pour",
   ) as PcbCopperPour[]
+
+  let boardClipCrossSection: CrossSection | null = null
+  if (boardOutlinePoints && boardOutlinePoints.length >= 3) {
+    boardClipCrossSection = CrossSection.ofPolygons([boardOutlinePoints])
+    manifoldInstancesForCleanup.push(boardClipCrossSection)
+  }
 
   for (const pour of copperPours) {
     const pourThickness = DEFAULT_SMT_PAD_THICKNESS
@@ -200,6 +207,23 @@ export function processCopperPoursForManifold(
         const withHoles = pourOp.subtract(holeUnion)
         manifoldInstancesForCleanup.push(withHoles)
         pourOp = withHoles
+      }
+      if (boardClipCrossSection) {
+        const clipHeight = pourThickness + MANIFOLD_Z_OFFSET * 8
+        let clipVolume = Manifold.extrude(
+          boardClipCrossSection,
+          clipHeight,
+          0,
+          0,
+          [1, 1],
+          true,
+        )
+        manifoldInstancesForCleanup.push(clipVolume)
+        clipVolume = clipVolume.translate([0, 0, zPos])
+        manifoldInstancesForCleanup.push(clipVolume)
+        const clippedPour = pourOp.intersect(clipVolume)
+        manifoldInstancesForCleanup.push(clippedPour)
+        pourOp = clippedPour
       }
       const threeGeom = manifoldMeshToThreeGeometry(pourOp.getMesh())
       copperPourGeoms.push({

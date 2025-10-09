@@ -30,7 +30,10 @@ import { processNonPlatedHolesForManifold } from "../utils/manifold/process-non-
 import { processPlatedHolesForManifold } from "../utils/manifold/process-plated-holes"
 import { processViasForManifold } from "../utils/manifold/process-vias"
 import { processSmtPadsForManifold } from "../utils/manifold/process-smt-pads"
-import { createManifoldBoard } from "../utils/manifold/create-manifold-board"
+import {
+  arePointsClockwise,
+  createManifoldBoard,
+} from "../utils/manifold/create-manifold-board"
 import { processCopperPoursForManifold } from "../utils/manifold/process-copper-pours"
 import { processCutoutsForManifold } from "../utils/manifold/process-cutouts"
 
@@ -139,6 +142,25 @@ export const useManifoldBoardBuilder = (
       const currentPcbThickness = boardData.thickness || 1.6
       setPcbThickness(currentPcbThickness)
 
+      let boardOutlinePoints: Array<[number, number]> | null = null
+      if (boardData.outline && boardData.outline.length >= 3) {
+        boardOutlinePoints = boardData.outline.map((p) => [p.x, p.y])
+      } else if (boardData.width && boardData.height) {
+        const centerX = boardData.center?.x ?? 0
+        const centerY = boardData.center?.y ?? 0
+        const halfWidth = boardData.width / 2
+        const halfHeight = boardData.height / 2
+        boardOutlinePoints = [
+          [centerX - halfWidth, centerY - halfHeight],
+          [centerX + halfWidth, centerY - halfHeight],
+          [centerX + halfWidth, centerY + halfHeight],
+          [centerX - halfWidth, centerY + halfHeight],
+        ]
+      }
+      if (boardOutlinePoints && arePointsClockwise(boardOutlinePoints)) {
+        boardOutlinePoints = boardOutlinePoints.reverse()
+      }
+
       let currentBoardOp = createManifoldBoard(
         Manifold,
         CrossSection,
@@ -227,10 +249,12 @@ export const useManifoldBoardBuilder = (
       // Process SMT pads
       const { smtPadGeoms } = processSmtPadsForManifold(
         Manifold,
+        CrossSection,
         circuitJson,
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
         holeUnion,
+        boardOutlinePoints ?? undefined,
       )
       currentGeoms.smtPads = smtPadGeoms
 
@@ -242,6 +266,7 @@ export const useManifoldBoardBuilder = (
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
         holeUnion,
+        boardOutlinePoints ?? undefined,
       )
       currentGeoms.copperPours = copperPourGeoms
 

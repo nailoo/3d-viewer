@@ -23,7 +23,7 @@ import {
   roundedRectangle,
 } from "@jscad/modeling/src/primitives"
 import { colorize } from "@jscad/modeling/src/colors"
-import { subtract, union } from "@jscad/modeling/src/operations/booleans"
+import { intersect, subtract, union } from "@jscad/modeling/src/operations/booleans"
 import { platedHole } from "./geoms/plated-hole"
 import {
   M,
@@ -48,6 +48,7 @@ import {
 } from "./utils/rect-border-radius"
 
 const PAD_ROUNDED_SEGMENTS = 64
+const BOARD_CLIP_THICKNESS = M * 6
 
 const createCenteredRectPadGeom = (
   width: number,
@@ -123,6 +124,7 @@ export class BoardGeomBuilder {
   private silkscreenTextGeoms: Geom3[] = []
   private silkscreenPathGeoms: Geom3[] = []
   private copperPourGeoms: Geom3[] = []
+  private boardOutlinePoints: Vec2[] | null = null
 
   private state: BuilderState = "initializing"
   private currentIndex = 0
@@ -183,6 +185,14 @@ export class BoardGeomBuilder {
 
   private initializeBoard() {
     if (this.board.outline && this.board.outline.length > 0) {
+      let outlineVec2: Vec2[] = this.board.outline.map((point) => [
+        point.x,
+        point.y,
+      ])
+      if (arePointsClockwise(outlineVec2)) {
+        outlineVec2 = outlineVec2.reverse()
+      }
+      this.boardOutlinePoints = outlineVec2
       this.boardGeom = createBoardGeomWithOutline(
         {
           outline: this.board.outline!,
@@ -190,9 +200,21 @@ export class BoardGeomBuilder {
         this.ctx.pcbThickness,
       )
     } else {
+      const centerX = this.board.center?.x ?? 0
+      const centerY = this.board.center?.y ?? 0
+      let outlineVec2: Vec2[] = [
+        [centerX - this.board.width / 2, centerY - this.board.height / 2],
+        [centerX + this.board.width / 2, centerY - this.board.height / 2],
+        [centerX + this.board.width / 2, centerY + this.board.height / 2],
+        [centerX - this.board.width / 2, centerY + this.board.height / 2],
+      ]
+      if (arePointsClockwise(outlineVec2)) {
+        outlineVec2 = outlineVec2.reverse()
+      }
+      this.boardOutlinePoints = outlineVec2
       this.boardGeom = cuboid({
         size: [this.board.width, this.board.height, this.ctx.pcbThickness],
-        center: [this.board.center.x, this.board.center.y, 0],
+        center: [centerX, centerY, 0],
       })
     }
     this.state = "processing_pads"
@@ -306,6 +328,25 @@ export class BoardGeomBuilder {
     return this.state === "done"
   }
 
+  private createBoardClipVolume(
+    thickness: number,
+    zCenter: number,
+  ): Geom3 | null {
+    if (!this.boardOutlinePoints || this.boardOutlinePoints.length < 3) {
+      return null
+    }
+    const outlinePolygon = jscadPolygon({ points: this.boardOutlinePoints })
+    let clipVolume = extrudeLinear({ height: thickness }, outlinePolygon)
+    clipVolume = translate([0, 0, zCenter - thickness / 2], clipVolume)
+    return clipVolume
+  }
+
+  private clipGeomToBoard(geom: Geom3, zCenter: number, thickness: number): Geom3 {
+    const clipVolume = this.createBoardClipVolume(thickness, zCenter)
+    if (!clipVolume) return geom
+    return intersect(geom, clipVolume)
+  }
+
   private processCutout(cutout: PcbCutout) {
     if (!this.boardGeom) return
 
@@ -395,6 +436,7 @@ export class BoardGeomBuilder {
 
     if (pourGeom) {
       // TODO subtract vias/holes etc.
+      pourGeom = this.clipGeomToBoard(pourGeom, zPos, BOARD_CLIP_THICKNESS)
       const coloredPourGeom = colorize(colors.copper, pourGeom)
       this.copperPourGeoms.push(coloredPourGeom)
     }
@@ -489,6 +531,7 @@ export class BoardGeomBuilder {
 
     const rectBorderRadius = extractRectBorderRadius(pad)
 
+    let padGeom: Geom3 | null = null
     if (pad.shape === "rect") {
       const basePadGeom = createCenteredRectPadGeom(
         pad.width,
@@ -496,9 +539,7 @@ export class BoardGeomBuilder {
         M,
         rectBorderRadius,
       )
-      const positionedPadGeom = translate([pad.x, pad.y, zPos], basePadGeom)
-      const padGeom = colorize(colors.copper, positionedPadGeom)
-      this.padGeoms.push(padGeom)
+      padGeom = translate([pad.x, pad.y, zPos], basePadGeom)
     } else if (pad.shape === "rotated_rect") {
       let basePadGeom = createCenteredRectPadGeom(
         pad.width,
@@ -509,18 +550,18 @@ export class BoardGeomBuilder {
       const rotationRadians = (pad.ccw_rotation * Math.PI) / 180
       basePadGeom = rotateZ(rotationRadians, basePadGeom)
       // Translate to final position
-      const positionedPadGeom = translate([pad.x, pad.y, zPos], basePadGeom)
-      const padGeom = colorize(colors.copper, positionedPadGeom)
-      this.padGeoms.push(padGeom)
+      padGeom = translate([pad.x, pad.y, zPos], basePadGeom)
     } else if (pad.shape === "circle") {
-      const padGeom = colorize(
-        colors.copper,
-        cylinder({
-          center: [pad.x, pad.y, zPos],
-          radius: pad.radius,
-          height: M,
-        }),
-      )
+      padGeom = cylinder({
+        center: [pad.x, pad.y, zPos],
+        radius: pad.radius,
+        height: M,
+      })
+    }
+
+    if (padGeom) {
+      padGeom = this.clipGeomToBoard(padGeom, zPos, BOARD_CLIP_THICKNESS)
+      padGeom = colorize(colors.copper, padGeom)
       this.padGeoms.push(padGeom)
     }
   }
@@ -582,6 +623,11 @@ export class BoardGeomBuilder {
           tracesMaterialColors[this.board.material] ??
           colors.fr4GreenSolderWithMask
 
+        traceGeom = this.clipGeomToBoard(
+          traceGeom,
+          zPos,
+          BOARD_CLIP_THICKNESS,
+        )
         traceGeom = colorize(tracesMaterialColor, traceGeom)
 
         this.traceGeoms.push(traceGeom)

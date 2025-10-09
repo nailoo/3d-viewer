@@ -1,4 +1,7 @@
-import type { ManifoldToplevel } from "manifold-3d/manifold.d.ts"
+import type {
+  CrossSection,
+  ManifoldToplevel,
+} from "manifold-3d/manifold.d.ts"
 import type { AnyCircuitElement, PcbSmtPad } from "circuit-json"
 import { su } from "@tscircuit/circuit-json-util"
 import * as THREE from "three"
@@ -22,10 +25,12 @@ export interface ProcessSmtPadsResult {
 
 export function processSmtPadsForManifold(
   Manifold: ManifoldToplevel["Manifold"],
+  CrossSection: ManifoldToplevel["CrossSection"],
   circuitJson: AnyCircuitElement[],
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
   holeUnion?: any,
+  boardOutlinePoints?: Array<[number, number]>,
 ): ProcessSmtPadsResult {
   const smtPadGeoms: Array<{
     key: string
@@ -33,6 +38,12 @@ export function processSmtPadsForManifold(
     color: THREE.Color
   }> = []
   const smtPads = su(circuitJson).pcb_smtpad.list()
+
+  let boardClipCrossSection: CrossSection | null = null
+  if (boardOutlinePoints && boardOutlinePoints.length >= 3) {
+    boardClipCrossSection = CrossSection.ofPolygons([boardOutlinePoints])
+    manifoldInstancesForCleanup.push(boardClipCrossSection)
+  }
 
   smtPads.forEach((pad: PcbSmtPad, index: number) => {
     const padBaseThickness = DEFAULT_SMT_PAD_THICKNESS
@@ -55,6 +66,22 @@ export function processSmtPadsForManifold(
       let finalPadOp = translatedPad
       if (holeUnion) {
         finalPadOp = translatedPad.subtract(holeUnion)
+        manifoldInstancesForCleanup.push(finalPadOp)
+      }
+      if (boardClipCrossSection) {
+        const clipHeight = padBaseThickness + MANIFOLD_Z_OFFSET * 8
+        let clipVolume = Manifold.extrude(
+          boardClipCrossSection,
+          clipHeight,
+          0,
+          0,
+          [1, 1],
+          true,
+        )
+        manifoldInstancesForCleanup.push(clipVolume)
+        clipVolume = clipVolume.translate([0, 0, zPos])
+        manifoldInstancesForCleanup.push(clipVolume)
+        finalPadOp = finalPadOp.intersect(clipVolume)
         manifoldInstancesForCleanup.push(finalPadOp)
       }
       const threeGeom = manifoldMeshToThreeGeometry(finalPadOp.getMesh())

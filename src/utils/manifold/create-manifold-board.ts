@@ -1,7 +1,9 @@
 import type { ManifoldToplevel } from "manifold-3d/manifold.d.ts"
 import type { PcbBoard } from "circuit-json"
 
-const arePointsClockwise = (points: Array<[number, number]>): boolean => {
+export const arePointsClockwise = (
+  points: Array<[number, number]>,
+): boolean => {
   let area = 0
   for (let i = 0; i < points.length; i++) {
     const j = (i + 1) % points.length
