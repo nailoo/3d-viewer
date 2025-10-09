@@ -1,6 +1,11 @@
 import type { ManifoldToplevel } from "manifold-3d/manifold.d.ts"
 import type { PcbBoard } from "circuit-json"
 
+export interface ManifoldBoardResult {
+  boardOp: any
+  outlineCrossSection: any | null
+}
+
 const arePointsClockwise = (points: Array<[number, number]>): boolean => {
   let area = 0
   for (let i = 0; i < points.length; i++) {
@@ -20,8 +25,9 @@ export function createManifoldBoard(
   boardData: PcbBoard,
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
-): any {
+): ManifoldBoardResult {
   let boardOp: any
+  let outlineCrossSection: any | null = null
 
   if (boardData.outline && boardData.outline.length >= 3) {
     let outlineVec2: Array<[number, number]> = boardData.outline.map((p) => [
@@ -33,11 +39,11 @@ export function createManifoldBoard(
       outlineVec2 = outlineVec2.reverse()
     }
 
-    const crossSection = CrossSection.ofPolygons([outlineVec2])
-    manifoldInstancesForCleanup.push(crossSection)
+    outlineCrossSection = CrossSection.ofPolygons([outlineVec2])
+    manifoldInstancesForCleanup.push(outlineCrossSection)
 
     boardOp = Manifold.extrude(
-      crossSection,
+      outlineCrossSection,
       pcbThickness,
       undefined, // nDivisions
       undefined, // twistDegrees
@@ -62,5 +68,5 @@ export function createManifoldBoard(
     manifoldInstancesForCleanup.push(boardOp) // Also track the translated op
   }
 
-  return boardOp
+  return { boardOp, outlineCrossSection }
 }
