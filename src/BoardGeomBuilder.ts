@@ -23,7 +23,7 @@ import {
   roundedRectangle,
 } from "@jscad/modeling/src/primitives"
 import { colorize } from "@jscad/modeling/src/colors"
-import { subtract, union } from "@jscad/modeling/src/operations/booleans"
+import { intersect, subtract, union } from "@jscad/modeling/src/operations/booleans"
 import { platedHole } from "./geoms/plated-hole"
 import {
   M,
@@ -48,6 +48,7 @@ import {
 } from "./utils/rect-border-radius"
 
 const PAD_ROUNDED_SEGMENTS = 64
+const CLIP_Z_MARGIN = 1
 
 const createCenteredRectPadGeom = (
   width: number,
@@ -115,6 +116,7 @@ export class BoardGeomBuilder {
   private pcb_copper_pours: PcbCopperPour[]
 
   private boardGeom: Geom3 | null = null
+  private boardClipGeom: Geom3 | null = null
   private platedHoleGeoms: Geom3[] = []
   private holeGeoms: Geom3[] = [] // Currently only used for subtraction
   private padGeoms: Geom3[] = []
@@ -189,14 +191,39 @@ export class BoardGeomBuilder {
         },
         this.ctx.pcbThickness,
       )
+      this.boardClipGeom = createBoardGeomWithOutline(
+        {
+          outline: this.board.outline!,
+        },
+        this.ctx.pcbThickness + 2 * CLIP_Z_MARGIN,
+      )
     } else {
       this.boardGeom = cuboid({
         size: [this.board.width, this.board.height, this.ctx.pcbThickness],
         center: [this.board.center.x, this.board.center.y, 0],
       })
+      this.boardClipGeom = cuboid({
+        size: [
+          this.board.width,
+          this.board.height,
+          this.ctx.pcbThickness + 2 * CLIP_Z_MARGIN,
+        ],
+        center: [this.board.center.x, this.board.center.y, 0],
+      })
     }
     this.state = "processing_pads"
     this.currentIndex = 0
+  }
+
+  private clipGeometryToBoard(geom: Geom3): Geom3 | null {
+    if (!this.boardClipGeom) return geom
+    const clipped = intersect(geom, this.boardClipGeom) as Geom3 & {
+      polygons?: unknown[]
+    }
+    if (Array.isArray(clipped.polygons) && clipped.polygons.length === 0) {
+      return null
+    }
+    return clipped
   }
 
   goToNextState() {
@@ -349,6 +376,9 @@ export class BoardGeomBuilder {
 
     if (cutoutGeom) {
       this.boardGeom = subtract(this.boardGeom, cutoutGeom)
+      if (this.boardClipGeom) {
+        this.boardClipGeom = subtract(this.boardClipGeom, cutoutGeom)
+      }
     }
   }
 
@@ -394,8 +424,11 @@ export class BoardGeomBuilder {
     }
 
     if (pourGeom) {
+      const clippedPour = this.clipGeometryToBoard(pourGeom)
+      if (!clippedPour) return
+
       // TODO subtract vias/holes etc.
-      const coloredPourGeom = colorize(colors.copper, pourGeom)
+      const coloredPourGeom = colorize(colors.copper, clippedPour)
       this.copperPourGeoms.push(coloredPourGeom)
     }
   }
@@ -415,6 +448,9 @@ export class BoardGeomBuilder {
 
       if (!opts.dontCutBoard) {
         this.boardGeom = subtract(this.boardGeom, cyGeom)
+        if (this.boardClipGeom) {
+          this.boardClipGeom = subtract(this.boardClipGeom, cyGeom)
+        }
       }
       this.padGeoms = this.padGeoms.map((pg) =>
         colorize(colors.copper, subtract(pg, cyGeom)),
@@ -453,6 +489,9 @@ export class BoardGeomBuilder {
       )
       if (!opts.dontCutBoard) {
         this.boardGeom = subtract(this.boardGeom, pillHole)
+        if (this.boardClipGeom) {
+          this.boardClipGeom = subtract(this.boardClipGeom, pillHole)
+        }
       }
       // Drill through pads
 
@@ -475,6 +514,9 @@ export class BoardGeomBuilder {
         height: this.ctx.pcbThickness * 1.5, // Ensure it cuts through
       })
       this.boardGeom = subtract(this.boardGeom, cyGeom)
+      if (this.boardClipGeom) {
+        this.boardClipGeom = subtract(this.boardClipGeom, cyGeom)
+      }
       // Remove hole material from any pads it intersects
       this.padGeoms = this.padGeoms.map((pg) =>
         colorize(colors.copper, subtract(pg, cyGeom)),
@@ -497,7 +539,9 @@ export class BoardGeomBuilder {
         rectBorderRadius,
       )
       const positionedPadGeom = translate([pad.x, pad.y, zPos], basePadGeom)
-      const padGeom = colorize(colors.copper, positionedPadGeom)
+      const clippedPadGeom = this.clipGeometryToBoard(positionedPadGeom)
+      if (!clippedPadGeom) return
+      const padGeom = colorize(colors.copper, clippedPadGeom)
       this.padGeoms.push(padGeom)
     } else if (pad.shape === "rotated_rect") {
       let basePadGeom = createCenteredRectPadGeom(
@@ -510,17 +554,19 @@ export class BoardGeomBuilder {
       basePadGeom = rotateZ(rotationRadians, basePadGeom)
       // Translate to final position
       const positionedPadGeom = translate([pad.x, pad.y, zPos], basePadGeom)
-      const padGeom = colorize(colors.copper, positionedPadGeom)
+      const clippedPadGeom = this.clipGeometryToBoard(positionedPadGeom)
+      if (!clippedPadGeom) return
+      const padGeom = colorize(colors.copper, clippedPadGeom)
       this.padGeoms.push(padGeom)
     } else if (pad.shape === "circle") {
-      const padGeom = colorize(
-        colors.copper,
-        cylinder({
-          center: [pad.x, pad.y, zPos],
-          radius: pad.radius,
-          height: M,
-        }),
-      )
+      const circlePadGeom = cylinder({
+        center: [pad.x, pad.y, zPos],
+        radius: pad.radius,
+        height: M,
+      })
+      const clippedPadGeom = this.clipGeometryToBoard(circlePadGeom)
+      if (!clippedPadGeom) return
+      const padGeom = colorize(colors.copper, clippedPadGeom)
       this.padGeoms.push(padGeom)
     }
   }
@@ -582,9 +628,11 @@ export class BoardGeomBuilder {
           tracesMaterialColors[this.board.material] ??
           colors.fr4GreenSolderWithMask
 
-        traceGeom = colorize(tracesMaterialColor, traceGeom)
-
-        this.traceGeoms.push(traceGeom)
+        const clippedTrace = this.clipGeometryToBoard(traceGeom)
+        if (clippedTrace) {
+          const coloredTrace = colorize(tracesMaterialColor, clippedTrace)
+          this.traceGeoms.push(coloredTrace)
+        }
       }
       currentSegmentPoints = []
       currentLayer = null
@@ -689,15 +737,22 @@ export class BoardGeomBuilder {
           extrudeLinear({ height: 0.012 }, expandedPath),
         )
       }
-      textGeom = colorize([1, 1, 1], textGeom) // White
-      this.silkscreenTextGeoms.push(textGeom)
+      const clippedTextGeom = this.clipGeometryToBoard(textGeom)
+      if (!clippedTextGeom) {
+        continue
+      }
+      const coloredText = colorize([1, 1, 1], clippedTextGeom) // White
+      this.silkscreenTextGeoms.push(coloredText)
     }
   }
 
   private processSilkscreenPath(sp: PcbSilkscreenPath) {
     const pathGeom = createSilkscreenPathGeom(sp, this.ctx)
     if (pathGeom) {
-      this.silkscreenPathGeoms.push(pathGeom)
+      const clippedPath = this.clipGeometryToBoard(pathGeom)
+      if (!clippedPath) return
+      const coloredPath = colorize([1, 1, 1], clippedPath)
+      this.silkscreenPathGeoms.push(coloredPath)
     }
   }
 
