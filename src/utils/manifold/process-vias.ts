@@ -27,6 +27,7 @@ export function processViasForManifold(
   circuitJson: AnyCircuitElement[],
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
+  boardClipOp?: any,
 ): ProcessViasResult {
   const viaBoardDrills: any[] = []
   const pcbVias = su(circuitJson).pcb_via.list() as PcbVia[]
@@ -68,9 +69,13 @@ export function processViasForManifold(
         segments: SMOOTH_CIRCLE_SEGMENTS,
       })
       manifoldInstancesForCleanup.push(translatedViaCopper)
-      const threeGeom = manifoldMeshToThreeGeometry(
-        translatedViaCopper.getMesh(),
-      )
+      let finalViaCopper = translatedViaCopper
+      if (boardClipOp) {
+        const clippedVia = translatedViaCopper.intersect(boardClipOp)
+        manifoldInstancesForCleanup.push(clippedVia)
+        finalViaCopper = clippedVia
+      }
+      const threeGeom = manifoldMeshToThreeGeometry(finalViaCopper.getMesh())
       viaCopperGeoms.push({
         key: `via-${via.pcb_via_id || index}`,
         geometry: threeGeom,

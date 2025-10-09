@@ -21,6 +21,7 @@ import {
   SMOOTH_CIRCLE_SEGMENTS,
   DEFAULT_SMT_PAD_THICKNESS,
   TRACE_TEXTURE_RESOLUTION,
+  BOARD_CLIP_EXTRA_THICKNESS,
 } from "../geoms/constants"
 import { manifoldMeshToThreeGeometry } from "../utils/manifold-mesh-to-three-geometry"
 import type { ManifoldToplevel } from "manifold-3d/manifold.d.ts"
@@ -132,6 +133,7 @@ export const useManifoldBoardBuilder = (
     manifoldInstancesForCleanup.current = []
 
     let boardManifold: any = null
+    let boardClipOp: any | null = null
     const currentGeoms: ManifoldGeoms = {}
     const currentTextures: ManifoldTextures = {}
 
@@ -146,6 +148,18 @@ export const useManifoldBoardBuilder = (
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
       )
+
+      const clipThickness =
+        currentPcbThickness + 2 * BOARD_CLIP_EXTRA_THICKNESS
+      if (clipThickness > 0) {
+        boardClipOp = createManifoldBoard(
+          Manifold,
+          CrossSection,
+          boardData,
+          clipThickness,
+          manifoldInstancesForCleanup.current,
+        )
+      }
 
       // --- Batch Process All Holes (non-plated, plated, vias) ---
       const allBoardDrills: any[] = []
@@ -167,6 +181,7 @@ export const useManifoldBoardBuilder = (
           circuitJson,
           currentPcbThickness,
           manifoldInstancesForCleanup.current,
+          boardClipOp,
         )
       allBoardDrills.push(...platedHoleBoardDrills)
       currentGeoms.platedHoles = platedHoleCopperGeoms
@@ -177,6 +192,7 @@ export const useManifoldBoardBuilder = (
         circuitJson,
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
+        boardClipOp,
       )
       allBoardDrills.push(...viaBoardDrills)
       currentGeoms.vias = viaCopperGeoms
@@ -188,6 +204,11 @@ export const useManifoldBoardBuilder = (
         const nextBoardAfterDrills = currentBoardOp.subtract(holeUnion)
         manifoldInstancesForCleanup.current.push(nextBoardAfterDrills)
         currentBoardOp = nextBoardAfterDrills
+        if (boardClipOp) {
+          const nextBoardClip = boardClipOp.subtract(holeUnion)
+          manifoldInstancesForCleanup.current.push(nextBoardClip)
+          boardClipOp = nextBoardClip
+        }
       }
 
       const { cutoutOps } = processCutoutsForManifold(
@@ -204,6 +225,11 @@ export const useManifoldBoardBuilder = (
         const nextBoardAfterCutouts = currentBoardOp.subtract(unionedCutouts)
         manifoldInstancesForCleanup.current.push(nextBoardAfterCutouts)
         currentBoardOp = nextBoardAfterCutouts
+        if (boardClipOp) {
+          const nextBoardClip = boardClipOp.subtract(unionedCutouts)
+          manifoldInstancesForCleanup.current.push(nextBoardClip)
+          boardClipOp = nextBoardClip
+        }
       }
 
       boardManifold = currentBoardOp // Final board manifold
@@ -231,6 +257,7 @@ export const useManifoldBoardBuilder = (
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
         holeUnion,
+        boardClipOp,
       )
       currentGeoms.smtPads = smtPadGeoms
 
@@ -242,6 +269,7 @@ export const useManifoldBoardBuilder = (
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
         holeUnion,
+        boardClipOp,
       )
       currentGeoms.copperPours = copperPourGeoms
 

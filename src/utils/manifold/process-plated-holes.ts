@@ -30,6 +30,7 @@ export function processPlatedHolesForManifold(
   circuitJson: AnyCircuitElement[],
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
+  boardClipOp?: any,
 ): ProcessPlatedHolesResult {
   const platedHoleBoardDrills: any[] = []
   const pcbPlatedHoles = su(circuitJson).pcb_plated_hole.list()
@@ -76,9 +77,13 @@ export function processPlatedHolesForManifold(
       manifoldInstancesForCleanup.push(finalPlatedPartOp)
       const translatedPlatedPart = finalPlatedPartOp.translate([ph.x, ph.y, 0])
       manifoldInstancesForCleanup.push(translatedPlatedPart)
-      const threeGeom = manifoldMeshToThreeGeometry(
-        translatedPlatedPart.getMesh(),
-      )
+      let finalCopperOp = translatedPlatedPart
+      if (boardClipOp) {
+        const clippedCopper = translatedPlatedPart.intersect(boardClipOp)
+        manifoldInstancesForCleanup.push(clippedCopper)
+        finalCopperOp = clippedCopper
+      }
+      const threeGeom = manifoldMeshToThreeGeometry(finalCopperOp.getMesh())
       platedHoleCopperGeoms.push({
         key: `ph-${ph.pcb_plated_hole_id || index}`,
         geometry: threeGeom,
@@ -199,9 +204,13 @@ export function processPlatedHolesForManifold(
       const translatedPlatedPart = finalPlatedPartOp.translate([ph.x, ph.y, 0])
       manifoldInstancesForCleanup.push(translatedPlatedPart)
 
-      const threeGeom = manifoldMeshToThreeGeometry(
-        translatedPlatedPart.getMesh(),
-      )
+      let finalCopperOp = translatedPlatedPart
+      if (boardClipOp) {
+        const clippedCopper = translatedPlatedPart.intersect(boardClipOp)
+        manifoldInstancesForCleanup.push(clippedCopper)
+        finalCopperOp = clippedCopper
+      }
+      const threeGeom = manifoldMeshToThreeGeometry(finalCopperOp.getMesh())
       platedHoleCopperGeoms.push({
         key: `ph-${ph.pcb_plated_hole_id || index}`,
         geometry: threeGeom,
