@@ -5,7 +5,6 @@ import { line } from "@jscad/modeling/src/primitives"
 import { expand } from "@jscad/modeling/src/operations/expansions"
 import { extrudeLinear } from "@jscad/modeling/src/operations/extrusions"
 import { translate } from "@jscad/modeling/src/operations/transforms"
-import { colorize } from "@jscad/modeling/src/colors"
 import type { GeomContext } from "../GeomContext"
 import { M } from "./constants"
 
@@ -27,11 +26,9 @@ export function createSilkscreenPathGeom(
   const layerSign = sp.layer === "bottom" ? -1 : 1
   const zPos = (layerSign * ctx.pcbThickness) / 2 + layerSign * M * 1.5 // Slightly offset from board surface
 
-  let pathGeom = translate(
+  const pathGeom = translate(
     [0, 0, zPos],
     extrudeLinear({ height: 0.012 }, expandedPath), // Standard silkscreen thickness
   )
-
-  pathGeom = colorize([1, 1, 1], pathGeom) // White for silkscreen
   return pathGeom
 }
