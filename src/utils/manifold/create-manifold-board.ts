@@ -1,5 +1,6 @@
 import type { ManifoldToplevel } from "manifold-3d/manifold.d.ts"
 import type { PcbBoard } from "circuit-json"
+import { BOARD_CLIP_EXTRA_THICKNESS } from "../../geoms/constants"
 
 const arePointsClockwise = (points: Array<[number, number]>): boolean => {
   let area = 0
@@ -20,8 +21,9 @@ export function createManifoldBoard(
   boardData: PcbBoard,
   pcbThickness: number,
   manifoldInstancesForCleanup: any[],
-): any {
+): { boardOp: any; boardClipVolume: any } {
   let boardOp: any
+  let boardClipVolume: any
 
   if (boardData.outline && boardData.outline.length >= 3) {
     let outlineVec2: Array<[number, number]> = boardData.outline.map((p) => [
@@ -45,6 +47,17 @@ export function createManifoldBoard(
       true, // center (for Z-axis)
     )
     manifoldInstancesForCleanup.push(boardOp)
+
+    const clipExtrudeHeight = pcbThickness + BOARD_CLIP_EXTRA_THICKNESS
+    boardClipVolume = Manifold.extrude(
+      crossSection,
+      clipExtrudeHeight,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
+    manifoldInstancesForCleanup.push(boardClipVolume)
   } else {
     if (boardData.outline && boardData.outline.length > 0) {
       // Has outline but < 3 points
@@ -60,7 +73,20 @@ export function createManifoldBoard(
     manifoldInstancesForCleanup.push(boardOp)
     boardOp = boardOp.translate([boardData.center.x, boardData.center.y, 0])
     manifoldInstancesForCleanup.push(boardOp) // Also track the translated op
+
+    const clipExtrudeHeight = pcbThickness + BOARD_CLIP_EXTRA_THICKNESS
+    boardClipVolume = Manifold.cube(
+      [boardData.width, boardData.height, clipExtrudeHeight],
+      true,
+    )
+    manifoldInstancesForCleanup.push(boardClipVolume)
+    boardClipVolume = boardClipVolume.translate([
+      boardData.center.x,
+      boardData.center.y,
+      0,
+    ])
+    manifoldInstancesForCleanup.push(boardClipVolume)
   }
 
-  return boardOp
+  return { boardOp, boardClipVolume }
 }

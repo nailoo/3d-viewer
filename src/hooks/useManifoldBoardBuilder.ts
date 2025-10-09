@@ -139,13 +139,17 @@ export const useManifoldBoardBuilder = (
       const currentPcbThickness = boardData.thickness || 1.6
       setPcbThickness(currentPcbThickness)
 
-      let currentBoardOp = createManifoldBoard(
-        Manifold,
-        CrossSection,
-        boardData,
-        currentPcbThickness,
-        manifoldInstancesForCleanup.current,
-      )
+      const { boardOp: initialBoardOp, boardClipVolume: initialBoardClipVolume } =
+        createManifoldBoard(
+          Manifold,
+          CrossSection,
+          boardData,
+          currentPcbThickness,
+          manifoldInstancesForCleanup.current,
+        )
+
+      let currentBoardOp = initialBoardOp
+      let boardClipVolume = initialBoardClipVolume
 
       // --- Batch Process All Holes (non-plated, plated, vias) ---
       const allBoardDrills: any[] = []
@@ -188,6 +192,12 @@ export const useManifoldBoardBuilder = (
         const nextBoardAfterDrills = currentBoardOp.subtract(holeUnion)
         manifoldInstancesForCleanup.current.push(nextBoardAfterDrills)
         currentBoardOp = nextBoardAfterDrills
+
+        if (boardClipVolume) {
+          const nextClipAfterDrills = boardClipVolume.subtract(holeUnion)
+          manifoldInstancesForCleanup.current.push(nextClipAfterDrills)
+          boardClipVolume = nextClipAfterDrills
+        }
       }
 
       const { cutoutOps } = processCutoutsForManifold(
@@ -204,6 +214,12 @@ export const useManifoldBoardBuilder = (
         const nextBoardAfterCutouts = currentBoardOp.subtract(unionedCutouts)
         manifoldInstancesForCleanup.current.push(nextBoardAfterCutouts)
         currentBoardOp = nextBoardAfterCutouts
+
+        if (boardClipVolume) {
+          const nextClipAfterCutouts = boardClipVolume.subtract(unionedCutouts)
+          manifoldInstancesForCleanup.current.push(nextClipAfterCutouts)
+          boardClipVolume = nextClipAfterCutouts
+        }
       }
 
       boardManifold = currentBoardOp // Final board manifold
@@ -231,6 +247,7 @@ export const useManifoldBoardBuilder = (
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
         holeUnion,
+        boardClipVolume,
       )
       currentGeoms.smtPads = smtPadGeoms
 
@@ -242,6 +259,7 @@ export const useManifoldBoardBuilder = (
         currentPcbThickness,
         manifoldInstancesForCleanup.current,
         holeUnion,
+        boardClipVolume,
       )
       currentGeoms.copperPours = copperPourGeoms
 
